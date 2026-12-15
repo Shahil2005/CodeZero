@@ -1,6 +1,6 @@
 const Project = require('../models/Project');
 const asyncHandler = require('../utils/asyncHandler');
-const { deleteProjectAndContents } = require('../services/project');
+const { deleteProjectAndContents, resolveMemberEmails } = require('../services/project');
 
 const POPULATE = [
   { path: 'owner', select: 'name email' },
@@ -18,12 +18,15 @@ const listProjects = asyncHandler(async (req, res) => {
 });
 
 const createProject = asyncHandler(async (req, res) => {
-  const { name, description, members } = req.body;
+  const { name, description, members, memberEmails } = req.body;
+  const memberIds = memberEmails
+    ? await resolveMemberEmails(memberEmails, req.user._id)
+    : members || [];
 
   const project = await Project.create({
     name,
     description,
-    members: members || [],
+    members: memberIds,
     owner: req.user._id,
   });
   await project.populate(POPULATE);
@@ -37,11 +40,15 @@ const getProject = asyncHandler(async (req, res) => {
 });
 
 const updateProject = asyncHandler(async (req, res) => {
-  const { name, description, members } = req.body;
+  const { name, description, members, memberEmails } = req.body;
 
   if (name !== undefined) req.project.name = name;
   if (description !== undefined) req.project.description = description;
-  if (members !== undefined) req.project.members = members;
+  if (memberEmails !== undefined) {
+    req.project.members = await resolveMemberEmails(memberEmails, req.project.owner);
+  } else if (members !== undefined) {
+    req.project.members = members;
+  }
 
   await req.project.save();
   await req.project.populate(POPULATE);

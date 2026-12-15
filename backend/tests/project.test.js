@@ -84,4 +84,59 @@ describe('Project API', () => {
     const res = await request(app).get('/api/projects/not-a-valid-id').set(authHeader);
     expect(res.status).toBe(400);
   });
+
+  it('adds members by email and grants them access', async () => {
+    const owner = await registerUser(app);
+    const teammate = await registerUser(app);
+
+    const created = await request(app)
+      .post('/api/projects')
+      .set(owner.authHeader)
+      .send({ name: 'Team', memberEmails: [teammate.user.email.toUpperCase(), owner.user.email] });
+
+    expect(created.status).toBe(201);
+    const { members, _id } = created.body.data.project;
+    // The owner's own email is ignored; the teammate is matched case-insensitively.
+    expect(members.map((m) => m._id)).toEqual([teammate.user._id]);
+
+    const view = await request(app).get(`/api/projects/${_id}`).set(teammate.authHeader);
+    expect(view.status).toBe(200);
+  });
+
+  it('removes members when the owner updates memberEmails', async () => {
+    const owner = await registerUser(app);
+    const teammate = await registerUser(app);
+    const created = await request(app)
+      .post('/api/projects')
+      .set(owner.authHeader)
+      .send({ name: 'Team', memberEmails: [teammate.user.email] });
+    const projectId = created.body.data.project._id;
+
+    const updated = await request(app)
+      .put(`/api/projects/${projectId}`)
+      .set(owner.authHeader)
+      .send({ memberEmails: [] });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.project.members).toHaveLength(0);
+
+    const view = await request(app).get(`/api/projects/${projectId}`).set(teammate.authHeader);
+    expect(view.status).toBe(403);
+  });
+
+  it('rejects unknown or malformed member emails (400)', async () => {
+    const { authHeader } = await registerUser(app);
+
+    const unknown = await request(app)
+      .post('/api/projects')
+      .set(authHeader)
+      .send({ name: 'Team', memberEmails: ['nobody@example.com'] });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.message).toContain('nobody@example.com');
+
+    const malformed = await request(app)
+      .post('/api/projects')
+      .set(authHeader)
+      .send({ name: 'Team', memberEmails: ['not-an-email'] });
+    expect(malformed.status).toBe(400);
+  });
 });
